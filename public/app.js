@@ -280,7 +280,9 @@ function ruleText(sc, eps) {
 function renderReleases() {
   const r = S.rel;
   if (!r) { $('#view').innerHTML = '<div class="hero"><div class="empty"><span class="spin"></span> Loading…</div></div>'; $('#topRight').innerHTML = ''; return; }
-  $('#topRight').innerHTML = `<span class="muted">${r.movies.length} film${r.movies.length === 1 ? '' : 's'} and ${r.series.length} series in holding</span>`;
+  $('#topRight').innerHTML = `<span class="muted">${r.movies.length} film${r.movies.length === 1 ? '' : 's'} and ${r.series.length} series in holding</span>
+    <button class="btn primary" id="uploadBtn">Upload</button>`;
+  $('#uploadBtn').onclick = () => openUpload();
 
   const next = r.upcoming[0];
   const nextArt = next ? holdArt(next.kind === 'movie' ? 'movie' : 'series', next.kind === 'movie' ? next.rel : next.show, next.art, next.show) : null;
@@ -300,7 +302,7 @@ function renderReleases() {
         </div>
       </div>
     </section>` : `<section class="next"><div class="body"><div><div class="eyebrow">Nothing scheduled</div>
-      <p class="soft" style="font-size:16px;max-width:640px">Upload rips to <code>_pending/Films</code> (one folder or file per film) or <code>_pending/Series/&lt;Show&gt;/Season 01/</code>, then give them a release moment below. Until then Jellyfin can’t see them.</p></div></div></section>`;
+      <p class="soft" style="font-size:16px;max-width:640px">Press <b>Upload</b> (or drop files on this page), or copy rips to <code>_pending/Films</code> (one folder or file per film) or <code>_pending/Series/&lt;Show&gt;/Season 01/</code>, then give them a release moment below. Until then Jellyfin can’t see them.</p></div></div></section>`;
 
   // calendar: 4 weeks from this week's Monday
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -501,3 +503,280 @@ loadReleases();
 setInterval(loadStatus, 60000);
 setInterval(() => { if (S.tab === 'releases' && !$('#dlg').open && document.activeElement.tagName !== 'INPUT') loadReleases(); }, 30000);
 setInterval(() => { if (S.tab === 'library' && (!S.audit || !S.audit.scannedAt)) loadAudit(); }, 10000);
+
+/* ---------- uploads ---------- */
+const CHUNK = 32 * 1024 * 1024;
+const VIDEO_RE = /\.(mkv|mp4|m4v|avi|mov|ts|m2ts|webm)$/i;
+const EP_RE = /[Ss](\d{1,2})[ ._-]?[Ee](\d{1,3})/;
+const UP = { queue: [], running: false, abort: null, bytesDone: 0, samples: [] };
+const natural = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+const stemOf = (n) => n.replace(/\.[^.]+$/, '');
+const extOf = (n) => (n.match(/\.[^.]+$/) || [''])[0];
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function guessFilm(files) {
+  const v = files.find((f) => VIDEO_RE.test(f.name)) || files[0];
+  if (!v) return '';
+  const base = stemOf(v.name).replace(/[._]+/g, ' ').trim();
+  const m = base.match(/^(.*?)\s*\(?((?:19|20)\d{2})\)?/);
+  return m && m[1] ? `${m[1].trim()} (${m[2]})` : base;
+}
+
+function guessShow(files) {
+  const v = files.find((f) => VIDEO_RE.test(f.name));
+  if (!v) return { show: '', season: 1 };
+  const m = v.name.match(EP_RE);
+  const show = m ? v.name.slice(0, m.index).replace(/[._-]+/g, ' ').trim() : '';
+  return { show, season: m ? Number(m[1]) : 1 };
+}
+
+// Target names for a series upload: keep SxxExx names, number the rest in order.
+function seriesNames(files, show, season, startEp, autoNumber) {
+  const videos = files.filter((f) => VIDEO_RE.test(f.name)).sort(natural);
+  const renames = new Map();
+  let ep = Math.max(1, Number(startEp) || 1);
+  for (const v of videos) {
+    if (EP_RE.test(v.name) || !autoNumber || !show) { renames.set(v, v.name); continue; }
+    renames.set(v, `${show} S${pad2(season)}E${pad2(ep++)}${extOf(v.name)}`);
+  }
+  const out = [];
+  for (const f of [...files].sort(natural)) {
+    if (renames.has(f)) { out.push({ file: f, name: renames.get(f) }); continue; }
+    const owner = videos.find((v) => { const s = stemOf(v.name); return f.name.startsWith(s + '.') || f.name.startsWith(s + '-') || f.name.startsWith(s + '_'); });
+    out.push({ file: f, name: owner ? stemOf(renames.get(owner)) + f.name.slice(stemOf(owner.name).length) : f.name });
+  }
+  return out;
+}
+
+function openUpload(initialFiles) {
+  let files = initialFiles ? [...initialFiles] : [];
+  let kind = files.some((f) => EP_RE.test(f.name)) ? 'series' : 'movie';
+  const showNames = [...new Set([...(S.rel ? S.rel.series.map((s) => s.name) : []), ...Object.keys(seriesIdMap()).map((k) => {
+    const f = S.audit.files.find((x) => x.seriesName && x.seriesName.toLowerCase() === k); return f ? f.seriesName : k; })])].sort();
+  const g = guessShow(files);
+
+  const body = `
+    <div class="seg" role="radiogroup" aria-label="What are you uploading?">
+      <label><input type="radio" name="ukind" value="movie" ${kind === 'movie' ? 'checked' : ''}> Film</label>
+      <label><input type="radio" name="ukind" value="series" ${kind === 'series' ? 'checked' : ''}> Series episodes</label>
+    </div>
+    <label class="drop" id="drop">
+      <input type="file" id="ufiles" multiple accept="video/*,.mkv,.m4v,.srt,.ass,.ssa,.sup,.vtt,.nfo,.jpg,.jpeg,.png">
+      <span id="dropText">Choose files or drop them here</span>
+    </label>
+    <div id="uMovie">
+      <label for="uTitle">Film title</label>
+      <input id="uTitle" class="field" placeholder="Paddington in Peru (2024)" value="${esc(guessFilm(files))}">
+      <label for="uWhen">Release on Jellyfin <span class="muted">(optional — you can also do this later)</span></label>
+      <input id="uWhen" type="datetime-local" class="field">
+    </div>
+    <div id="uSeries">
+      <div class="row">
+        <div style="flex:2"><label for="uShow">Show</label><input id="uShow" class="field" list="showList" value="${esc(g.show)}" placeholder="Dark"><datalist id="showList">${showNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></div>
+        <div><label for="uSeason">Season</label><input id="uSeason" type="number" min="0" max="99" class="field" value="${g.season}"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="uAuto" checked> Name files without S01E01 in this order, starting at episode <input id="uStart" type="number" min="1" max="999" value="1" class="field" style="width:80px;min-height:36px;padding:6px 10px"></label>
+      <div id="uNames" class="names"></div>
+      <div id="uSchedWrap">
+        <div class="row">
+          <div style="flex:2"><label for="uFirst">First release <span class="muted">(optional)</span></label><input id="uFirst" type="datetime-local" class="field"></div>
+          <div><label for="uEvery">Every … days</label><input id="uEvery" type="number" min="1" max="60" value="7" class="field"></div>
+        </div>
+      </div>
+    </div>
+    <div class="hint" id="uSum"></div>`;
+
+  dialog('Upload to holding', body, async () => {
+    if (!files.length) throw new Error('Choose at least one file');
+    if (kind === 'movie') {
+      const folder = $('#uTitle').value.trim();
+      if (!folder) throw new Error('Give the film a title');
+      const when = $('#uWhen').value;
+      enqueue({ label: folder, kind, folder, items: files.map((f) => ({ file: f, name: f.name })), schedule: when ? { releaseAt: new Date(when).toISOString() } : null });
+    } else {
+      const show = $('#uShow').value.trim();
+      const season = Number($('#uSeason').value);
+      if (!show) throw new Error('Which show is this?');
+      const items = seriesNames(files, show, season, $('#uStart').value, $('#uAuto').checked);
+      const vids = items.filter((i) => VIDEO_RE.test(i.name));
+      if (vids.some((i) => !EP_RE.test(i.name))) throw new Error('Some episodes have no S01E01 code — tick the numbering box or rename them');
+      const first = $('#uFirst').value;
+      enqueue({ label: `${show} — season ${season}`, kind, folder: show, season, items, schedule: first ? { start: new Date(first).toISOString(), intervalDays: Number($('#uEvery').value) || 7 } : null });
+    }
+  }, 'Start upload');
+
+  let startTouched = false;
+  const nextEpisode = () => {
+    const show = $('#uShow').value.trim().toLowerCase();
+    const season = Number($('#uSeason').value);
+    let max = 0;
+    for (const f of (S.audit && S.audit.files) || []) if (f.seriesName && f.seriesName.toLowerCase() === show && f.season === season) max = Math.max(max, f.episode || 0);
+    const held = S.rel && S.rel.series.find((x) => x.name.toLowerCase() === show);
+    for (const e of held ? held.episodes : []) { const m = String(e.code).match(/^S(\d+)E(\d+)/); if (m && Number(m[1]) === season) max = Math.max(max, Number(m[2])); }
+    return max + 1;
+  };
+  const refresh = () => {
+    if (!startTouched && $('#uStart')) $('#uStart').value = nextEpisode();
+    kind = document.querySelector('input[name=ukind]:checked').value;
+    $('#uMovie').hidden = kind !== 'movie';
+    $('#uSeries').hidden = kind !== 'series';
+    const total = files.reduce((t, f) => t + f.size, 0);
+    $('#dropText').textContent = files.length ? `${files.length} file${files.length === 1 ? '' : 's'} · ${gb(total)} — choose again to replace` : 'Choose files or drop them here';
+    if (kind === 'series') {
+      const show = $('#uShow').value.trim();
+      const items = seriesNames(files, show, Number($('#uSeason').value), $('#uStart').value, $('#uAuto').checked);
+      $('#uNames').innerHTML = items.length ? items.map((i) => `<div><span class="muted">${esc(i.file.name)}</span>${i.name !== i.file.name ? ` → <b>${esc(i.name)}</b>` : ''}</div>`).join('') : '';
+      const existing = S.rel && S.rel.series.find((s) => s.name.toLowerCase() === show.toLowerCase());
+      $('#uSchedWrap').hidden = !!(existing && existing.schedule);
+      const seasonDir = Number($('#uSeason').value) === 0 ? 'Specials' : `Season ${pad2(Number($('#uSeason').value) || 0)}`;
+      $('#uSum').innerHTML = show ? `Goes to <code>_pending/Series/${esc(show)}/${seasonDir}/</code>${existing && existing.schedule ? ' — joins its weekly schedule' : ''}` : '';
+    } else {
+      $('#uSum').innerHTML = $('#uTitle').value.trim() ? `Goes to <code>_pending/Films/${esc($('#uTitle').value.trim())}/</code>` : '';
+    }
+  };
+  const setFiles = (list) => {
+    files = [...list];
+    if (!$('#uTitle').value.trim() || kind === 'movie') $('#uTitle').value = guessFilm(files);
+    const gs = guessShow(files);
+    if (!$('#uShow').value.trim() && gs.show) { $('#uShow').value = gs.show; $('#uSeason').value = gs.season; }
+    if (files.some((f) => EP_RE.test(f.name))) document.querySelector('input[name=ukind][value=series]').checked = true;
+    refresh();
+  };
+  $('#ufiles').onchange = (e) => setFiles(e.target.files);
+  const drop = $('#drop');
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); setFiles(e.dataTransfer.files); };
+  document.querySelectorAll('input[name=ukind]').forEach((r) => r.onchange = refresh);
+  ['#uShow', '#uSeason', '#uStart', '#uAuto', '#uTitle'].forEach((id) => $(id).addEventListener('input', refresh));
+  $('#uStart').addEventListener('input', () => { startTouched = true; });
+  refresh();
+}
+
+function enqueue(group) {
+  group.items.forEach((i) => Object.assign(i, { done: 0, status: 'waiting', size: i.file.size }));
+  UP.queue.push(group);
+  renderUploads();
+  runUploads();
+}
+
+async function putChunk(id, offset, blob) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      UP.abort = new AbortController();
+      const res = await fetch(`/api/upload/${id}?offset=${offset}`, { method: 'PUT', body: blob, signal: UP.abort.signal });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(j.error || `Upload failed (${res.status})`), { fatal: res.status < 500 });
+      return j;
+    } catch (e) {
+      if (e.name === 'AbortError' || e.fatal || attempt >= 6) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+    }
+  }
+}
+
+async function runUploads() {
+  if (UP.running) return;
+  UP.running = true;
+  try {
+    for (const group of UP.queue) {
+      if (group.finished) continue;
+      let ok = true;
+      for (const it of group.items) {
+        if (it.status === 'done' || it.status === 'cancelled') continue;
+        it.status = 'uploading';
+        renderUploads();
+        try {
+          const init = await api('/api/upload/init', { kind: group.kind, folder: group.folder, season: group.season, name: it.name, size: it.size });
+          group.dest = group.dest || init.dest;
+          it.id = init.id;
+          let off = init.offset;
+          it.done = off;
+          while (!init.done && off < it.size) {
+            if (it.status === 'cancelled') break;
+            const r = await putChunk(it.id, off, it.file.slice(off, Math.min(off + CHUNK, it.size)));
+            UP.samples.push([Date.now(), r.offset - off]);
+            off = r.offset;
+            it.done = off;
+            renderUploads();
+          }
+          if (it.status !== 'cancelled') { it.status = 'done'; it.done = it.size; }
+          else ok = false;
+        } catch (e) {
+          ok = false;
+          if (it.status !== 'cancelled') { it.status = 'error'; it.error = e.message; }
+        }
+        renderUploads();
+      }
+      group.finished = true;
+      if (ok && group.schedule && group.dest) {
+        const rel = group.dest.split('/')[1];
+        try {
+          if (group.kind === 'movie') await api('/api/movies/schedule', { rel, releaseAt: group.schedule.releaseAt });
+          else {
+            const existing = S.rel && S.rel.series.find((s) => s.rel === rel);
+            if (!(existing && existing.schedule)) await api('/api/series/schedule', { rel, start: group.schedule.start, intervalDays: group.schedule.intervalDays, perDrop: 1 });
+          }
+        } catch (e) { toast('Uploaded, but scheduling failed: ' + e.message); }
+      }
+      toast(ok ? `${group.label} uploaded` : `${group.label}: some files did not finish`);
+      await loadReleases();
+    }
+  } finally {
+    UP.running = false;
+    UP.abort = null;
+    renderUploads();
+  }
+}
+
+function renderUploads() {
+  let el = $('#uploads');
+  if (!el) { el = document.createElement('aside'); el.id = 'uploads'; el.setAttribute('aria-label', 'Uploads'); document.body.appendChild(el); }
+  const items = UP.queue.flatMap((g) => g.items.map((i) => Object.assign(i, { group: g })));
+  if (!items.length) { el.hidden = true; return; }
+  const active = items.filter((i) => i.status === 'waiting' || i.status === 'uploading');
+  const total = items.reduce((t, i) => t + i.size, 0);
+  const done = items.reduce((t, i) => t + i.done, 0);
+  const now = Date.now();
+  UP.samples = UP.samples.filter(([t]) => now - t < 8000);
+  const span = UP.samples.length ? Math.max(1, (now - UP.samples[0][0]) / 1000) : 0;
+  const rate = span ? UP.samples.reduce((t, [, b]) => t + b, 0) / span : 0;
+  const leftBytes = active.reduce((t, i) => t + (i.size - i.done), 0);
+  const eta = rate > 0 ? Math.round(leftBytes / rate) : null;
+  const etaText = eta === null ? '' : eta > 3600 ? ` · ${Math.floor(eta / 3600)} h ${Math.round((eta % 3600) / 60)} min left` : eta > 60 ? ` · ${Math.round(eta / 60)} min left` : ` · ${eta} s left`;
+  el.hidden = false;
+  el.innerHTML = `
+    <div class="up-head">
+      <div><b>${active.length ? 'Uploading' : 'Uploads finished'}</b>
+      <div class="muted" style="font-size:13px">${gb(done)} of ${gb(total)}${active.length && rate ? ` · ${(rate / 1e6).toFixed(0)} MB/s${etaText}` : ''}</div></div>
+      <div class="actions">${active.length ? '<button class="btn small ghost" id="upCancel">Cancel</button>' : '<button class="btn small ghost" id="upClear">Close</button>'}</div>
+    </div>
+    <div class="bar" style="margin-top:12px;height:8px"><div style="width:${total ? (done / total) * 100 : 0}%;background:var(--amber)"></div></div>
+    <div class="up-list">${items.map((i) => `<div class="up-item ${i.status}">
+      <div class="up-name" title="${esc(i.name)}">${esc(i.name)}</div>
+      <div class="up-state">${i.status === 'done' ? 'Done' : i.status === 'error' ? esc(i.error) : i.status === 'cancelled' ? 'Cancelled' : i.status === 'waiting' ? 'Waiting' : Math.floor((i.done / Math.max(1, i.size)) * 100) + '%'}</div>
+      <div class="up-bar"><div style="width:${(i.done / Math.max(1, i.size)) * 100}%"></div></div></div>`).join('')}</div>`;
+  const c = $('#upCancel');
+  if (c) c.onclick = async () => {
+    if (!confirm('Stop uploading? Finished files stay; unfinished parts are thrown away.')) return;
+    for (const i of items) if (i.status === 'waiting' || i.status === 'uploading') { i.status = 'cancelled'; if (i.id) api('/api/upload/cancel', { id: i.id }).catch(() => {}); }
+    if (UP.abort) UP.abort.abort();
+    renderUploads();
+  };
+  const cl = $('#upClear');
+  if (cl) cl.onclick = () => { UP.queue = []; renderUploads(); };
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (UP.queue.some((g) => g.items.some((i) => i.status === 'uploading' || i.status === 'waiting'))) { e.preventDefault(); e.returnValue = ''; }
+});
+
+// Drop files anywhere on the page to start an upload.
+document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  if (!e.dataTransfer || !e.dataTransfer.files.length || e.target.closest('#drop')) return;
+  e.preventDefault();
+  if ($('#dlg').open) return;
+  if (S.tab !== 'releases') location.hash = 'releases';
+  openUpload(e.dataTransfer.files);
+});

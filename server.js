@@ -8,6 +8,7 @@ const store = require('./lib/store');
 const audit = require('./lib/audit');
 const release = require('./lib/release');
 const jellyfin = require('./lib/jellyfin');
+const upload = require('./lib/upload');
 
 store.load();
 
@@ -68,7 +69,9 @@ const routes = {
   'POST /api/series/unschedule': async (b) => { release.unscheduleSeries(b.rel); return { ok: true }; },
   'POST /api/series/pause': async (b) => { await release.setPaused(b.rel, !!b.paused); return { ok: true }; },
   'POST /api/series/release-next': async (b) => release.releaseNextEpisode(b.rel),
-  'POST /api/episodes/release-now': async (b) => release.releaseNow('episode', b.rel, b.show)
+  'POST /api/episodes/release-now': async (b) => release.releaseNow('episode', b.rel, b.show),
+  'POST /api/upload/init': async (b) => upload.init(b),
+  'POST /api/upload/cancel': async (b) => { await upload.cancel(b.id); return { ok: true }; }
 };
 
 const server = http.createServer(async (req, res) => {
@@ -83,6 +86,10 @@ const server = http.createServer(async (req, res) => {
     if (routes[key]) {
       const body = req.method === 'POST' ? await readBody(req) : {};
       return send(res, 200, await routes[key](body));
+    }
+    if (req.method === 'PUT' && url.pathname.startsWith('/api/upload/')) {
+      const id = url.pathname.split('/').pop();
+      return send(res, 200, await upload.chunk(id, url.searchParams.get('offset'), req));
     }
     if (key === 'GET /api/audit.csv') {
       res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="marquee-library.csv"' });
@@ -119,6 +126,10 @@ server.listen(config.port, () => {
   console.log(`Holding: ${config.pendingMovies} | ${config.pendingSeries}`);
   console.log(`Library: ${config.moviesDir} | ${config.seriesDir}`);
 });
+
+// Uploads: forget week-old unfinished parts
+upload.sweep();
+setInterval(() => upload.sweep(), 86400000);
 
 // Release clock
 setInterval(() => release.tick().catch((e) => console.error('[tick]', e.message)), config.tickSeconds * 1000);

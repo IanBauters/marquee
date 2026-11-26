@@ -4,6 +4,7 @@ A dashboard for a Jellyfin library, running in Docker on a Synology NAS.
 
 - **Library** — every film and episode checked against one spec: **MP4/M4V**, **HEVC 10-bit**, and **AAC** for every mono/stereo audio track. Anything else is flagged with the reason (MKV, H.264, 8-bit, FLAC 2.0 …), shown as a poster wall for films and an episode grid per series. Export to CSV.
 - **Releases** — upload rips to a holding folder Jellyfin can't see, give them a release moment, and Marquee moves them into the library on the minute and asks Jellyfin to scan. Series can drip out on a rhythm, e.g. one episode every Sunday at 20:00.
+- **Upload** — press *Upload* or drop files on the page. Uploads go in 32 MB chunks and resume where they stopped (pick the same file again). Half-finished files stay hidden in `_pending/.uploads` until complete. Episodes without an `S01E01` code are numbered in order, continuing after the last episode Jellyfin or holding already has; subtitles with the same name follow their episode.
 
 ## Install on Synology (Task Scheduler)
 
@@ -14,6 +15,8 @@ A dashboard for a Jellyfin library, running in Docker on a Synology NAS.
 3. Save, select the task, press **Run**. Open `http://<nas-ip>:8484`.
 
 Run the same task again whenever you change a setting. Updates arrive through Watchtower (below).
+
+If you put Marquee behind DSM's reverse proxy, allow request bodies of at least 32 MB.
 
 ### Folder layout
 

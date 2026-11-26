@@ -62,6 +62,7 @@ const routes = {
   'GET /api/audit': async () => audit.get() || { scannedAt: null, files: [], summary: null, reasons: audit.REASONS },
   'POST /api/audit/refresh': async () => { await audit.run(); return { ok: true }; },
   'GET /api/releases': async () => release.view(),
+  'GET /api/folders': async () => release.folders(),
   'POST /api/movies/schedule': async (b) => { release.scheduleMovie(b.rel, b.releaseAt); return { ok: true }; },
   'POST /api/movies/unschedule': async (b) => { release.unscheduleMovie(b.rel); return { ok: true }; },
   'POST /api/movies/release-now': async (b) => release.releaseNow('movie', b.rel),

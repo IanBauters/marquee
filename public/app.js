@@ -341,7 +341,7 @@ function renderReleases() {
     return `<div class="card">
       <div class="card-head">
         <div class="thumb" style="width:48px;height:72px;background-color:${colourFor(s.name)};${art ? `background-image:url('${art}')` : ''}"></div>
-        <div class="info"><div class="t">${esc(s.name)}</div><div class="soft">${esc(ruleText(s.schedule, s.episodes))}</div><div class="muted" style="font-size:13px">${esc(progress)}</div></div>
+        <div class="info">${s.group ? `<div class="muted" style="font-size:12px">${esc(s.group)} ›</div>` : ''}<div class="t">${esc(s.name)}</div><div class="soft">${esc(ruleText(s.schedule, s.episodes))}</div><div class="muted" style="font-size:13px">${esc(progress)}</div></div>
         <div class="actions">
           ${s.schedule ? `<button class="btn ghost" data-editseries="${esc(s.rel)}">Edit schedule</button>
             <button class="btn ghost" data-pause="${esc(s.rel)}" data-paused="${s.schedule.paused ? 1 : 0}">${s.schedule.paused ? 'Resume' : 'Pause'}</button>`
@@ -372,14 +372,14 @@ function renderReleases() {
         <button class="btn small ghost" data-unsched="${esc(m.rel)}">Cancel</button>
         <button class="btn small solid" data-now="movie" data-rel="${esc(m.rel)}" data-title="${esc(name)}">Release now</button></div>`;
     } else {
-      status = `<div class="s muted">Not scheduled yet · ${gb(m.size)}</div>`;
+      status = `<div class="s muted">Not scheduled yet${m.size ? ' · ' + gb(m.size) : ''}</div>`;
       const id = 'dt-' + btoa(unescape(encodeURIComponent(m.rel))).replace(/[^a-z0-9]/gi, '');
       right = `<div class="sched"><label class="sr" for="${id}">Release date and time for ${esc(name)}</label>
         <input type="datetime-local" class="field" id="${id}" value="${localInput(defaultRelease())}">
         <button class="btn primary" data-sched="${esc(m.rel)}" data-input="${id}">Schedule</button></div>`;
     }
     return `<div class="hold"><div class="thumb" style="background-color:${colourFor(m.title)};${art ? `background-image:url('${art}')` : ''}"></div>
-      <div class="info"><div class="t">${esc(name)}</div>${status}</div>${right}</div>`;
+      <div class="info">${m.franchise ? `<div class="muted" style="font-size:12px">${esc(m.franchise)} ›</div>` : ''}<div class="t">${esc(name)}</div>${status}</div>${right}</div>`;
   }).join('');
 
   $('#view').innerHTML = `${hero}${cal}
@@ -565,12 +565,18 @@ function openUpload(initialFiles) {
       <span id="dropText">Choose files or drop them here</span>
     </label>
     <div id="uMovie">
-      <label for="uTitle">Film title</label>
-      <input id="uTitle" class="field" placeholder="Paddington in Peru (2024)" value="${esc(guessFilm(files))}">
+      <div class="row">
+        <div style="flex:3"><label for="uTitle">Film title</label>
+        <input id="uTitle" class="field" placeholder="Underworld (2003)" value="${esc(guessFilm(files))}"></div>
+        <div style="flex:2"><label for="uFranchise">Franchise <span class="muted">(optional)</span></label>
+        <input id="uFranchise" class="field" list="franchiseList" placeholder="Underworld"><datalist id="franchiseList"></datalist></div>
+      </div>
       <label for="uWhen">Release on Jellyfin <span class="muted">(optional — you can also do this later)</span></label>
       <input id="uWhen" type="datetime-local" class="field">
     </div>
     <div id="uSeries">
+      <label for="uGroup">Source folder <span class="muted">(optional — Hulu, AppleTV+, …)</span></label>
+      <input id="uGroup" class="field" list="groupList" placeholder="AppleTV+"><datalist id="groupList"></datalist>
       <div class="row">
         <div style="flex:2"><label for="uShow">Show</label><input id="uShow" class="field" list="showList" value="${esc(g.show)}" placeholder="Dark"><datalist id="showList">${showNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></div>
         <div><label for="uSeason">Season</label><input id="uSeason" type="number" min="0" max="99" class="field" value="${g.season}"></div>
@@ -592,7 +598,8 @@ function openUpload(initialFiles) {
       const folder = $('#uTitle').value.trim();
       if (!folder) throw new Error('Give the film a title');
       const when = $('#uWhen').value;
-      enqueue({ label: folder, kind, folder, items: files.map((f) => ({ file: f, name: f.name })), schedule: when ? { releaseAt: new Date(when).toISOString() } : null });
+      const franchise = $('#uFranchise').value.trim();
+      enqueue({ label: folder, kind, folder, franchise, items: files.map((f) => ({ file: f, name: f.name })), schedule: when ? { releaseAt: new Date(when).toISOString() } : null });
     } else {
       const show = $('#uShow').value.trim();
       const season = Number($('#uSeason').value);
@@ -601,7 +608,7 @@ function openUpload(initialFiles) {
       const vids = items.filter((i) => VIDEO_RE.test(i.name));
       if (vids.some((i) => !EP_RE.test(i.name))) throw new Error('Some episodes have no S01E01 code — tick the numbering box or rename them');
       const first = $('#uFirst').value;
-      enqueue({ label: `${show} — season ${season}`, kind, folder: show, season, items, schedule: first ? { start: new Date(first).toISOString(), intervalDays: Number($('#uEvery').value) || 7 } : null });
+      enqueue({ label: `${show} — season ${season}`, kind, folder: show, group: $('#uGroup').value.trim(), season, items, schedule: first ? { start: new Date(first).toISOString(), intervalDays: Number($('#uEvery').value) || 7 } : null });
     }
   }, 'Start upload');
 
@@ -629,9 +636,12 @@ function openUpload(initialFiles) {
       const existing = S.rel && S.rel.series.find((s) => s.name.toLowerCase() === show.toLowerCase());
       $('#uSchedWrap').hidden = !!(existing && existing.schedule);
       const seasonDir = Number($('#uSeason').value) === 0 ? 'Specials' : `Season ${pad2(Number($('#uSeason').value) || 0)}`;
-      $('#uSum').innerHTML = show ? `Goes to <code>_pending/Series/${esc(show)}/${seasonDir}/</code>${existing && existing.schedule ? ' — joins its weekly schedule' : ''}` : '';
+      const grp = $('#uGroup').value.trim();
+      $('#uSum').innerHTML = show ? `Released to <code>Series/${grp ? esc(grp) + '/' : ''}${esc(show)}/${seasonDir}/</code>${existing && existing.schedule ? ' — joins its weekly schedule' : ''}` : '';
     } else {
-      $('#uSum').innerHTML = $('#uTitle').value.trim() ? `Goes to <code>_pending/Films/${esc($('#uTitle').value.trim())}/</code>` : '';
+      const fr = $('#uFranchise').value.trim();
+      const frDir = fr ? esc(/\(franchise\)$/i.test(fr) ? fr : fr + ' (franchise)') + '/' : '';
+      $('#uSum').innerHTML = $('#uTitle').value.trim() ? `Released to <code>Films/${frDir}${esc($('#uTitle').value.trim())}/</code>` : '';
     }
   };
   const setFiles = (list) => {
@@ -648,7 +658,24 @@ function openUpload(initialFiles) {
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); setFiles(e.dataTransfer.files); };
   document.querySelectorAll('input[name=ukind]').forEach((r) => r.onchange = refresh);
-  ['#uShow', '#uSeason', '#uStart', '#uAuto', '#uTitle'].forEach((id) => $(id).addEventListener('input', refresh));
+  let known = { franchises: [], groups: [], shows: {} };
+  api('/api/folders').then((f) => {
+    known = f;
+    $('#franchiseList').innerHTML = f.franchises.map((n) => `<option value="${esc(n)}">`).join('');
+    $('#groupList').innerHTML = f.groups.map((n) => `<option value="${esc(n)}">`).join('');
+    $('#showList').innerHTML = [...new Set([...showNames, ...Object.keys(f.shows)])].sort().map((n) => `<option value="${esc(n)}">`).join('');
+    fillGroup();
+  }).catch(() => {});
+  let groupTouched = false;
+  const fillGroup = () => {
+    if (groupTouched) return;
+    const show = $('#uShow').value.trim().toLowerCase();
+    const hit = Object.keys(known.shows).find((k) => k.toLowerCase() === show);
+    if (hit !== undefined) { $('#uGroup').value = known.shows[hit] || ''; refresh(); }
+  };
+  $('#uShow').addEventListener('input', fillGroup);
+  $('#uGroup').addEventListener('input', () => { groupTouched = true; });
+  ['#uShow', '#uSeason', '#uStart', '#uAuto', '#uTitle', '#uFranchise', '#uGroup'].forEach((id) => $(id).addEventListener('input', refresh));
   $('#uStart').addEventListener('input', () => { startTouched = true; });
   refresh();
 }
@@ -687,8 +714,8 @@ async function runUploads() {
         it.status = 'uploading';
         renderUploads();
         try {
-          const init = await api('/api/upload/init', { kind: group.kind, folder: group.folder, season: group.season, name: it.name, size: it.size });
-          group.dest = group.dest || init.dest;
+          const init = await api('/api/upload/init', { kind: group.kind, folder: group.folder, franchise: group.franchise, group: group.group, season: group.season, name: it.name, size: it.size });
+          group.unit = group.unit || init.unit;
           it.id = init.id;
           let off = init.offset;
           it.done = off;
@@ -709,8 +736,8 @@ async function runUploads() {
         renderUploads();
       }
       group.finished = true;
-      if (ok && group.schedule && group.dest) {
-        const rel = group.dest.split('/')[1];
+      if (ok && group.schedule && group.unit) {
+        const rel = group.unit;
         try {
           if (group.kind === 'movie') await api('/api/movies/schedule', { rel, releaseAt: group.schedule.releaseAt });
           else {

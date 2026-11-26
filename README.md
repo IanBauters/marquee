@@ -22,16 +22,25 @@ If you put Marquee behind DSM's reverse proxy, allow request bodies of at least 
 
 ```
 /volume1/video/
-├── Films/                      ← Jellyfin film library
-├── Series/                     ← Jellyfin series library
-└── _pending/                   ← holding, NOT added to any Jellyfin library
-    ├── Films/
-    │   └── Paddington in Peru (2024)/Paddington in Peru (2024).mp4
-    └── Series/
-        └── Dark/Season 02/Dark S02E01.mp4
+├── Films/                                   ← Jellyfin film library
+│   ├── Wicked (2024)/Wicked (2024).mp4
+│   └── Underworld (franchise)/
+│       └── Underworld (2003)/Underworld (2003).mp4
+├── Series/                                  ← Jellyfin series library
+│   ├── Dark/Season 02/Dark S02E01.mp4
+│   └── AppleTV+/
+│       └── Slow Horses/Season 01/Slow Horses S01E01.mp4
+└── _pending/                                ← holding, NOT added to any Jellyfin library
+    ├── Films/   (same layout as Films/)
+    └── Series/  (same layout as Series/)
 ```
 
-A film (folder or single file) moves to `Films/` as-is. An episode moves to the same `Show/Season XX/` path under `Series/`, with its subtitles and thumbnails (files starting with the same name). Show and season artwork (`poster.jpg`, `tvshow.nfo`…) is copied along with the first episode.
+Holding mirrors the library, and a release keeps the path:
+
+- **Films** — every folder (or loose video file) is one film, extras and all. A folder named `<Name> (franchise)` groups films and is looked into.
+- **Series** — a show is a folder holding `Season XX` folders or episodes. Any other folder above it is a source folder (`AppleTV+`, `Hulu`, …). Episodes move one by one into the same `Show/Season XX/` path, with their subtitles and thumbnails (files starting with the same name). Show and season artwork (`poster.jpg`, `tvshow.nfo` …) is copied along with the first episode.
+
+The upload form fills these in for you: type a franchise name (the ` (franchise)` suffix is added) or a source folder; for a show that already exists, its source folder is picked automatically.
 
 `_pending` must not be inside a folder that a Jellyfin library points at. The installer also drops a `.ignore` file in it as a second guard.
 

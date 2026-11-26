@@ -1,0 +1,10 @@
+{
+  "name": "marquee",
+  "version": "0.1.0",
+  "description": "Jellyfin library health and scheduled releases dashboard",
+  "main": "server.js",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js" }
+}

@@ -47,6 +47,8 @@ Every top-level folder is a library. Inside a library Marquee recognises:
 - **A source folder** — a folder holding only shows (`Apple TV+`, `BBC`, `Netflix` …).
 - **A film** — any other folder (extras like `trailers/` move along), or a loose video file.
 
+Every item in holding shows its final path. **Change** moves it within holding — library, franchise or source folder, name — with a live check against the library; the schedule follows.
+
 Films move as a whole. Episodes move one by one, with their subtitles and thumbnails (files starting with the same name); show and season artwork (`poster.jpg`, `tvshow.nfo` …) is copied along with the first episode. Empty franchise, source and show folders are cleaned out of holding afterwards.
 
 The upload form fills this in: pick a library, optionally a franchise (the ` (franchise)` suffix is added) or source folder. For a show that already exists, its library and source folder are filled in, the season folder follows the show's own style (`S02` next to `S01`), and episode numbering continues after the last one you have.

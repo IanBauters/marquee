@@ -349,9 +349,10 @@ function renderReleases() {
           <button class="btn solid" data-next="${esc(s.rel)}" ${remaining.length ? '' : 'disabled'}>Release next now</button>
         </div>
       </div>
+      ${destLine('series', s.rel, s.rel + '/' + (s.seasonDirs.length === 1 ? s.seasonDirs[0] + '/' : ''), s.destExists ? 'Joins the show in your library' : 'New show in your library', false)}
       <div class="strip">${s.episodes.map((e) => {
-        const cls = e.status === 'released' ? 'released' : e.status === 'error' ? 'error' : e === nextEp ? 'upnext' : '';
-        const sub = e.status === 'released' ? fmtDay.format(new Date(e.at)) : e.status === 'error' ? 'Failed' : e.at ? fmtDay.format(new Date(e.at)) : 'Unscheduled';
+        const cls = e.status === 'released' ? 'released' : e.status === 'error' || e.clash ? 'error' : e === nextEp ? 'upnext' : '';
+        const sub = e.status === 'released' ? fmtDay.format(new Date(e.at)) : e.status === 'error' ? 'Failed' : e.clash ? 'Already in library' : e.at ? fmtDay.format(new Date(e.at)) : 'Unscheduled';
         return `<button class="ep ${cls} ${s.schedule && s.schedule.paused && e.status !== 'released' ? 'paused' : ''}" ${e.status === 'released' ? 'disabled' : `data-epnow="${esc(e.rel)}" data-show="${esc(s.rel)}" data-title="${esc(s.name + ' ' + e.code)}"`}
           title="${esc(e.error || e.file || '')}"><div class="c">${esc(multi ? e.code : e.code.replace(/^S\d+(?=E)/, ''))}</div><div class="w">${esc(sub)}</div></button>`;
       }).join('')}</div>
@@ -379,7 +380,8 @@ function renderReleases() {
         <button class="btn primary" data-sched="${esc(m.rel)}" data-input="${id}">Schedule</button></div>`;
     }
     return `<div class="hold"><div class="thumb" style="background-color:${colourFor(m.title)};${art ? `background-image:url('${art}')` : ''}"></div>
-      <div class="info"><div class="muted" style="font-size:12px">${esc([m.library, m.franchise].filter(Boolean).join(' › '))}</div><div class="t">${esc(name)}</div>${status}</div>${right}</div>`;
+      <div class="info"><div class="muted" style="font-size:12px">${esc([m.library, m.franchise].filter(Boolean).join(' › '))}</div><div class="t">${esc(name)}</div>${status}</div>${right}
+      ${destLine('movie', m.rel, m.rel + (m.isDir ? '/' : ''), m.destExists ? 'Already in your library — release would fail' : '', !!m.destExists)}</div>`;
   }).join('');
 
   $('#view').innerHTML = `${hero}${cal}
@@ -423,6 +425,7 @@ function wireReleases(next) {
     act(() => api('/api/series/pause', { rel: b.dataset.pause, paused: !paused }), paused ? 'Resumed on the next slot' : 'Paused');
   });
   document.querySelectorAll('[data-editseries]').forEach((b) => b.onclick = () => editSeries(b.dataset.editseries));
+  document.querySelectorAll('[data-dest]').forEach((b) => b.onclick = () => changeDest(b.dataset.dest, b.dataset.rel));
 
   clearInterval(wireReleases.t);
   if (next) {
@@ -439,6 +442,12 @@ function wireReleases(next) {
   }
 }
 
+function destLine(kind, rel, shown, note, bad) {
+  return `<div class="dest"><span class="arrow" aria-hidden="true">→</span><code title="Final place in your media folder">${esc(shown)}</code>
+    ${note ? `<span class="${bad ? 'warn' : 'muted'}">${esc(note)}</span>` : ''}
+    <button class="linkbtn" data-dest="${kind}" data-rel="${esc(rel)}">Change</button></div>`;
+}
+
 /* ---------- dialogs ---------- */
 function dialog(title, bodyHtml, onOk, okLabel) {
   const dlg = $('#dlg');
@@ -446,6 +455,7 @@ function dialog(title, bodyHtml, onOk, okLabel) {
   $('#dlgBody').innerHTML = bodyHtml;
   $('#dlgError').textContent = '';
   $('#dlgOk').textContent = okLabel || 'Save';
+  $('#dlgOk').disabled = false;
   dlg.showModal();
   $('#dlgForm').onsubmit = async (e) => {
     if (e.submitter && e.submitter.value === 'cancel') return;
@@ -493,6 +503,44 @@ function editSeries(rel) {
   preview();
   const c = $('#clearSched');
   if (c) c.onclick = async () => { await api('/api/series/unschedule', { rel }); $('#dlg').close(); toast('Schedule removed'); loadReleases(); };
+}
+
+async function changeDest(kind, rel) {
+  const item = kind === 'movie' ? S.rel.movies.find((m) => m.rel === rel) : S.rel.series.find((x) => x.rel === rel);
+  if (!item) return;
+  let folders = { libraries: (S.status && S.status.libraries) || [], franchises: {}, groups: {} };
+  try { folders = await api('/api/folders'); } catch { /* keep what we have */ }
+  const name = kind === 'movie' ? item.name : item.name;
+  const extra = kind === 'movie' ? item.franchise || '' : item.group || '';
+  const body = `
+    <label for="dLib">Library</label>
+    <select id="dLib" class="field">${folders.libraries.map((l) => `<option ${l === item.library ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <label for="dExtra">${kind === 'movie' ? 'Franchise' : 'Source folder'} <span class="muted">(optional)</span></label>
+    <input id="dExtra" class="field" list="dExtraList" value="${esc(extra)}" placeholder="${kind === 'movie' ? 'Underworld' : 'Apple TV+'}"><datalist id="dExtraList"></datalist>
+    <label for="dName">${kind === 'movie' ? 'Film folder' : 'Show folder'}</label>
+    <input id="dName" class="field" value="${esc(name)}">
+    <div class="destprev"><div class="muted" style="font-size:13px">Will be released to</div><code id="dPath"></code><div id="dNote" class="hint" style="margin-top:6px"></div></div>
+    ${kind === 'series' && item.seasonDirs.length ? `<p class="hint">Season folders stay as they are: ${item.seasonDirs.map(esc).join(', ')}.</p>` : ''}`;
+  dialog(kind === 'movie' ? 'Where this film goes' : 'Where this show goes', body, async () => {
+    const r = await api('/api/holding/move', fields());
+    toast(r.rel === rel ? 'Nothing changed' : 'Moved — schedule kept');
+  });
+  const fields = () => ({ kind, rel, library: $('#dLib').value, name: $('#dName').value, franchise: $('#dExtra').value, group: $('#dExtra').value });
+  const lists = () => { const l = $('#dLib').value; $('#dExtraList').innerHTML = ((kind === 'movie' ? folders.franchises : folders.groups)[l] || []).map((n) => `<option value="${esc(n)}">`).join(''); };
+  const check = async () => {
+    try {
+      const r = await api('/api/holding/check', fields());
+      $('#dPath').textContent = r.rel + (kind === 'series' || item.isDir ? '/' : '');
+      $('#dNote').textContent = r.note;
+      $('#dNote').className = 'hint' + (r.problem ? ' warn' : '');
+      $('#dlgOk').disabled = !!r.problem;
+    } catch (e) { $('#dPath').textContent = '—'; $('#dNote').textContent = e.message; $('#dNote').className = 'hint warn'; $('#dlgOk').disabled = true; }
+  };
+  let t;
+  ['#dName', '#dExtra'].forEach((id) => $(id).addEventListener('input', () => { clearTimeout(t); t = setTimeout(check, 250); }));
+  $('#dLib').addEventListener('change', () => { lists(); check(); });
+  lists();
+  check();
 }
 
 /* ---------- start ---------- */

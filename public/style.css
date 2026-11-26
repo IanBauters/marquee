@@ -207,3 +207,13 @@ code { background: #23262d; padding: 1px 6px; border-radius: 4px; font-size: .92
 .up-bar { grid-column: 1 / -1; height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
 .up-bar div { height: 100%; background: var(--amber); }
 .up-item.done .up-bar div { background: var(--ok); }
+
+/* final destination */
+.dest { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; }
+.dest code { background: var(--bg); color: var(--soft); overflow-wrap: anywhere; }
+.dest .arrow { color: var(--dim); }
+.warn { color: var(--rip-soft) !important; }
+.linkbtn { background: none; border: 0; color: var(--amber); padding: 6px 4px; cursor: pointer; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; min-height: 32px; }
+.linkbtn:hover { color: #ffc261; }
+.destprev { margin-top: 16px; background: var(--bg); border-radius: 10px; padding: 12px 14px; }
+.destprev code { background: none; padding: 0; color: #fff; font-size: 14px; overflow-wrap: anywhere; }

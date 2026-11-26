@@ -40,10 +40,8 @@ function authorised(req) {
 async function folderStatus() {
   const check = (p) => fs.promises.access(p, fs.constants.W_OK).then(() => true, () => false);
   return {
-    pendingMovies: { path: config.pendingMovies, ok: await check(config.pendingMovies) },
-    pendingSeries: { path: config.pendingSeries, ok: await check(config.pendingSeries) },
-    movies: { path: config.moviesDir, ok: await check(config.moviesDir) },
-    series: { path: config.seriesDir, ok: await check(config.seriesDir) }
+    media: { path: config.mediaDir, ok: await check(config.mediaDir) },
+    pending: { path: config.pendingDir, ok: await check(config.pendingDir) }
   };
 }
 
@@ -57,7 +55,7 @@ const routes = {
   'GET /api/status': async () => {
     let jf = null, jfError = null;
     try { jf = await jellyfin.ping(); } catch (e) { jfError = e.message; }
-    return { version: config.version, jellyfin: jf, jellyfinError: jfError, folders: await folderStatus(), auditRunning: audit.isRunning(), tz: process.env.TZ || 'UTC' };
+    return { version: config.version, libraries: await release.libraries(), jellyfin: jf, jellyfinError: jfError, folders: await folderStatus(), auditRunning: audit.isRunning(), tz: process.env.TZ || 'UTC' };
   },
   'GET /api/audit': async () => audit.get() || { scannedAt: null, files: [], summary: null, reasons: audit.REASONS },
   'POST /api/audit/refresh': async () => { await audit.run(); return { ok: true }; },
@@ -106,7 +104,7 @@ const server = http.createServer(async (req, res) => {
       } catch { return send(res, 404, { error: 'no image' }); }
     }
     if (req.method === 'GET' && url.pathname === '/api/holding-art') {
-      const file = await release.artPath(url.searchParams.get('kind'), url.searchParams.get('rel') || '').catch(() => null);
+      const file = await release.artPath(url.searchParams.get('rel') || '').catch(() => null);
       return file ? streamFile(res, file) : send(res, 404, { error: 'no art' });
     }
     if (req.method === 'GET') {
@@ -124,8 +122,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(config.port, () => {
   console.log(`Marquee ${config.version} on :${config.port} (TZ ${process.env.TZ || 'UTC'})`);
-  console.log(`Holding: ${config.pendingMovies} | ${config.pendingSeries}`);
-  console.log(`Library: ${config.moviesDir} | ${config.seriesDir}`);
+  console.log(`Media: ${config.mediaDir} | holding: ${config.pendingDir}`);
 });
 
 // Uploads: forget week-old unfinished parts

@@ -7,12 +7,10 @@
 # ---------- settings ----------
 JELLYFIN_URL="http://192.168.1.10:8096"   # NAS IP + Jellyfin port
 JELLYFIN_API_KEY="paste-your-key-here"    # Jellyfin › Dashboard › API Keys › +
-MEDIA_SHARE="/volume1/video"              # shared folder that holds your Films and Series folders
-MOVIES_FOLDER="Films"                     # film library folder inside MEDIA_SHARE
-SERIES_FOLDER="Series"                    # series library folder inside MEDIA_SHARE
-PENDING_FOLDER="_pending"                 # holding folder inside MEDIA_SHARE (keep it OUT of Jellyfin's libraries)
+MEDIA_FOLDER="/volume1/docker/jellyfin/media"  # the folder holding Movies, Shows, The Internet, Kids …
+LIBRARY_EXCLUDE="Books,Music"             # folders in MEDIA_FOLDER that are not film/series libraries
 PORT="8484"
-JELLYFIN_PATH_MAP=""                      # optional, e.g. "/media=/data/video" (see README)
+JELLYFIN_PATH_MAP=""                      # optional, e.g. "/media=/media" (see README)
 NTFY_URL=""                               # optional, e.g. "https://ntfy.sh/my-secret-topic"
 DASHBOARD_PASSWORD=""                     # optional
 APP_DIR="/volume1/docker/marquee"
@@ -22,9 +20,9 @@ set -e
 DOCKER="$(command -v docker || echo /usr/local/bin/docker)"
 
 mkdir -p "$APP_DIR/data"
-mkdir -p "$MEDIA_SHARE/$PENDING_FOLDER/Films" "$MEDIA_SHARE/$PENDING_FOLDER/Series"
-touch "$MEDIA_SHARE/$PENDING_FOLDER/.ignore"   # extra guard: Jellyfin skips folders holding a .ignore file
-chown --reference="$MEDIA_SHARE" "$MEDIA_SHARE/$PENDING_FOLDER" "$MEDIA_SHARE/$PENDING_FOLDER/Films" "$MEDIA_SHARE/$PENDING_FOLDER/Series" 2>/dev/null || true
+mkdir -p "$MEDIA_FOLDER/_pending"
+touch "$MEDIA_FOLDER/_pending/.ignore"    # extra guard: Jellyfin skips folders holding a .ignore file
+chown --reference="$MEDIA_FOLDER" "$MEDIA_FOLDER/_pending" "$MEDIA_FOLDER/_pending/.ignore" 2>/dev/null || true
 
 cat > "$APP_DIR/docker-compose.yml" <<EOF
 services:
@@ -38,15 +36,14 @@ services:
       TZ: Europe/Brussels
       JELLYFIN_URL: "$JELLYFIN_URL"
       JELLYFIN_API_KEY: "$JELLYFIN_API_KEY"
-      PENDING_DIR: "/media/$PENDING_FOLDER"
-      MOVIES_DIR: "/media/$MOVIES_FOLDER"
-      SERIES_DIR: "/media/$SERIES_FOLDER"
+      MEDIA_DIR: /media
+      LIBRARY_EXCLUDE: "$LIBRARY_EXCLUDE"
       JELLYFIN_PATH_MAP: "$JELLYFIN_PATH_MAP"
       NTFY_URL: "$NTFY_URL"
       DASHBOARD_PASSWORD: "$DASHBOARD_PASSWORD"
     volumes:
       - $APP_DIR/data:/data
-      - $MEDIA_SHARE:/media
+      - "$MEDIA_FOLDER:/media"
     labels:
       - com.centurylinklabs.watchtower.enable=true
 EOF

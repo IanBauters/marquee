@@ -20,31 +20,40 @@ If you put Marquee behind DSM's reverse proxy, allow request bodies of at least 
 
 ### Folder layout
 
+Holding (`_pending`) sits inside your media folder and mirrors it. A release moves an item to the same path without `_pending/`.
+
 ```
-/volume1/video/
-├── Films/                                   ← Jellyfin film library
-│   ├── Wicked (2024)/Wicked (2024).mp4
-│   └── Underworld (franchise)/
-│       └── Underworld (2003)/Underworld (2003).mp4
-├── Series/                                  ← Jellyfin series library
-│   ├── Dark/Season 02/Dark S02E01.mp4
-│   └── AppleTV+/
-│       └── Slow Horses/Season 01/Slow Horses S01E01.mp4
-└── _pending/                                ← holding, NOT added to any Jellyfin library
-    ├── Films/   (same layout as Films/)
-    └── Series/  (same layout as Series/)
+/volume1/docker/jellyfin/media/
+├── Movies/
+│   ├── 3-Iron (2005)/3-Iron (2005).mp4
+│   └── 28 Days Later (franchise)/
+│       └── 28 Years Later (2025)/28 Years Later (2025) - 4K HDR.m4v, trailers/
+├── Shows/
+│   └── De Smaak Van de Keyzer/S01/De smaak van De Keyser - S01E01 - Episode 1.mp4
+├── The Internet/
+│   └── Apple TV+/
+│       └── Silo/S01/Silo - S01E01.mp4
+├── Kids/  Documentaries/  …
+├── Books/  Music/                     ← skipped (LIBRARY_EXCLUDE)
+└── _pending/                          ← holding
+    ├── Movies/28 Days Later (franchise)/28 Weeks Later (2007)/…
+    └── The Internet/Apple TV+/Silo/S02/Silo - S02E01.mp4
 ```
 
-Holding mirrors the library, and a release keeps the path:
+Every top-level folder is a library. Inside a library Marquee recognises:
 
-- **Films** — every folder (or loose video file) is one film, extras and all. A folder named `<Name> (franchise)` groups films and is looked into.
-- **Series** — a show is a folder holding `Season XX` folders or episodes. Any other folder above it is a source folder (`AppleTV+`, `Hulu`, …). Episodes move one by one into the same `Show/Season XX/` path, with their subtitles and thumbnails (files starting with the same name). Show and season artwork (`poster.jpg`, `tvshow.nfo` …) is copied along with the first episode.
+- **`<Name> (franchise)`** — holds film folders.
+- **A show** — a folder holding season folders (`S01`, `Season 01`, `Specials`) or `S01E01` files.
+- **A source folder** — a folder holding only shows (`Apple TV+`, `BBC`, `Netflix` …).
+- **A film** — any other folder (extras like `trailers/` move along), or a loose video file.
 
-The upload form fills these in for you: type a franchise name (the ` (franchise)` suffix is added) or a source folder; for a show that already exists, its source folder is picked automatically.
+Films move as a whole. Episodes move one by one, with their subtitles and thumbnails (files starting with the same name); show and season artwork (`poster.jpg`, `tvshow.nfo` …) is copied along with the first episode. Empty franchise, source and show folders are cleaned out of holding afterwards.
+
+The upload form fills this in: pick a library, optionally a franchise (the ` (franchise)` suffix is added) or source folder. For a show that already exists, its library and source folder are filled in, the season folder follows the show's own style (`S02` next to `S01`), and episode numbering continues after the last one you have.
 
 `_pending` must not be inside a folder that a Jellyfin library points at. The installer also drops a `.ignore` file in it as a second guard.
 
-Mount the whole share once (`/volume1/video:/media`) so a release is an instant rename. Separate mounts still work, but every release becomes a full copy.
+Mount the media folder once (`/volume1/docker/jellyfin/media:/media`) so a release is an instant rename. Separate mounts still work, but every release becomes a full copy.
 
 ## Updates with Watchtower
 
@@ -58,9 +67,10 @@ One-time step after the first build: on GitHub open **Packages › marquee › P
 |---|---|---|
 | `JELLYFIN_URL` | `http://jellyfin:8096` | |
 | `JELLYFIN_API_KEY` | — | required |
-| `PENDING_DIR` | `/media/_pending` | holding folder, with `Films/` and `Series/` inside |
-| `MOVIES_DIR` / `SERIES_DIR` | `/media/Films` / `/media/Series` | library folders |
-| `JELLYFIN_PATH_MAP` | — | `ourPrefix=jellyfinPrefix`, e.g. `/media=/data/video`. When set, Jellyfin scans only the new file instead of the whole library |
+| `MEDIA_DIR` | `/media` | the media folder; every top-level folder is a library |
+| `PENDING_DIR` | `$MEDIA_DIR/_pending` | holding folder |
+| `LIBRARY_EXCLUDE` | `Books,Music` | top-level folders to ignore |
+| `JELLYFIN_PATH_MAP` | — | `ourPrefix=jellyfinPrefix`. If Jellyfin sees the media folder at `/media` too, use `/media=/media`. When set, Jellyfin scans only the new file instead of everything |
 | `NTFY_URL` | — | ntfy topic URL for a phone notification on every release |
 | `DASHBOARD_PASSWORD` | — | turns on a password prompt |
 | `AUDIT_INTERVAL_MINUTES` | `60` | how often the library is re-read |

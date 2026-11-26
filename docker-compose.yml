@@ -10,14 +10,13 @@ services:
       TZ: Europe/Brussels
       JELLYFIN_URL: http://192.168.1.10:8096        # your NAS IP + Jellyfin port
       JELLYFIN_API_KEY: paste-your-key-here          # Jellyfin › Dashboard › API Keys
-      PENDING_DIR: /media/_pending                   # holding folder (NOT inside a Jellyfin library)
-      MOVIES_DIR: /media/Films                       # your Jellyfin film library folder
-      SERIES_DIR: /media/Series                      # your Jellyfin series library folder
-      # JELLYFIN_PATH_MAP: /media=/data/video        # optional: scan only the new file (see README)
+      MEDIA_DIR: /media                              # holding lives in /media/_pending
+      LIBRARY_EXCLUDE: Books,Music                   # top-level folders that are not video libraries
+      # JELLYFIN_PATH_MAP: /media=/media             # optional: scan only the new file (see README)
       # NTFY_URL: https://ntfy.sh/your-secret-topic  # optional: phone ping on every release
       # DASHBOARD_PASSWORD: change-me                # optional: password prompt
     volumes:
       - /volume1/docker/marquee/data:/data
-      - /volume1/video:/media                        # ONE mount for holding + libraries = instant moves
+      - /volume1/docker/jellyfin/media:/media        # ONE mount for holding + libraries = instant moves
     labels:
       - com.centurylinklabs.watchtower.enable=true
